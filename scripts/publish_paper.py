@@ -29,7 +29,9 @@ from config import (
     LICENSE_URL,
     REPO_ROOT,
     augmented_path,
+    derive_repo_description,
     derive_repo_slug,
+    derive_repo_topics,
     doi_url,
     find_executable,
     get_env_config,
@@ -208,7 +210,7 @@ def build_opencode_prompt(
 
 ## Execution Checklist (perform all steps in order, zero interactive prompts)
 1. Run `"{sys.executable}" "{REPO_ROOT}/scripts/pdf_tools.py" extract-text "{source_pdf}"` to inspect the full source PDF. If the paper includes figures, diagrams, or dense equations/tables, render pages to a temporary directory outside `{staging_dir}` (and delete that temp directory before finishing).
-2. Write `{staging_dir}/paper.yaml` with `title`, `subtitle`, `abstract`, `keywords`, `one_sentence_thesis`, `slug`, `title_slug`, `date_published` (`{date_utc}`), `version` (`{version}`), `doi` (`{reserved_doi}`), `author`, and `license: "{LICENSE_SPDX}"`.
+2. Write `{staging_dir}/paper.yaml` with `title`, `subtitle`, `abstract`, `keywords`, `topics` (6–12 lowercase ASCII kebab-case GitHub discoverability topics derived from the paper's domain, methods, and core concepts), `one_sentence_thesis` (plain text, <=350 chars — also used as the GitHub repository description), `slug`, `title_slug`, `date_published` (`{date_utc}`), `version` (`{version}`), `doi` (`{reserved_doi}`), `author`, and `license: "{LICENSE_SPDX}"`.
 3. Write `{staging_dir}/<Title_Slug>.md` preserving word-for-word fidelity with the source PDF. Verify via:
    `"{sys.executable}" "{REPO_ROOT}/scripts/pdf_tools.py" verify-fidelity "{source_pdf}" "{staging_dir}/<Title_Slug>.md"`
    Fix any real omissions before continuing.
@@ -334,30 +336,51 @@ def publish_to_github(
     title: str,
     version: str,
     doi: str,
+    description: str = "",
+    topics: list[str] | None = None,
 ) -> tuple[str, str, str]:
-    """Create GitHub repository, enable GitHub Pages, and publish release with canonical PDF."""
+    """Create GitHub repository with metadata/topics, enable GitHub Pages, and publish release with canonical PDF."""
     git_bin = tools["git"]
     gh_bin = tools["gh"]
+    pages_url = github_pages_url(slug)
 
     _step(5, f"Creating GitHub repository {AUTHOR_GITHUB_USER}/{slug} and pushing")
     _run_cmd([git_bin, "init", "-b", "main"], cwd=staging_dir)
     _run_cmd([git_bin, "add", "-A"], cwd=staging_dir)
     _run_cmd([git_bin, "commit", "-m", f"Initial publication: {title} ({version})"], cwd=staging_dir)
-    _run_cmd(
-        [
-            gh_bin,
-            "repo",
-            "create",
-            f"{AUTHOR_GITHUB_USER}/{slug}",
-            "--public",
-            "--source=.",
-            "--remote=origin",
-            "--push",
-        ],
-        cwd=staging_dir,
-    )
+    create_cmd = [
+        gh_bin,
+        "repo",
+        "create",
+        f"{AUTHOR_GITHUB_USER}/{slug}",
+        "--public",
+        "--source=.",
+        "--remote=origin",
+        "--push",
+        "--homepage",
+        pages_url,
+    ]
+    if description:
+        create_cmd.extend(["--description", description])
+    _run_cmd(create_cmd, cwd=staging_dir)
     repo_url = github_repo_url(slug)
     _info(f"Pushed repository: {repo_url}")
+    if description:
+        _info(f"Set repository description: {description}")
+    _info(f"Set repository homepage: {pages_url}")
+
+    if topics:
+        topic_cmd = [gh_bin, "repo", "edit", f"{AUTHOR_GITHUB_USER}/{slug}"]
+        for topic in topics:
+            topic_cmd.extend(["--add-topic", topic])
+        topic_proc = _run_cmd(topic_cmd, cwd=staging_dir, check=False)
+        if topic_proc.returncode == 0:
+            _info(f"Applied {len(topics)} GitHub topics: {', '.join(topics)}")
+        else:
+            _warn(
+                f"Failed to apply GitHub topics (exit {topic_proc.returncode}): "
+                f"{(topic_proc.stderr or topic_proc.stdout).strip()}"
+            )
 
     _step(6, "Enabling GitHub Pages")
     pages_proc = _run_cmd(
@@ -376,11 +399,11 @@ def publish_to_github(
         check=False,
     )
     if pages_proc.returncode == 0:
-        _info(f"Enabled GitHub Pages: {github_pages_url(slug)}")
+        _info(f"Enabled GitHub Pages: {pages_url}")
     else:
         combined = f"{pages_proc.stdout}\n{pages_proc.stderr}".lower()
         if "already exists" in combined or "already enabled" in combined or "409" in combined:
-            _info(f"GitHub Pages already enabled: {github_pages_url(slug)}")
+            _info(f"GitHub Pages already enabled: {pages_url}")
         else:
             raise RuntimeError(
                 f"Failed to enable GitHub Pages (exit {pages_proc.returncode}): "
@@ -407,7 +430,7 @@ def publish_to_github(
     release_url = f"{repo_url}/releases/tag/{version}"
     _info(f"Created release: {release_url}")
 
-    return repo_url, github_pages_url(slug), release_url
+    return repo_url, pages_url, release_url
 
 
 def publish_to_zenodo(
@@ -555,11 +578,18 @@ def main(argv: list[str] | None = None) -> int:
 
     _info(f"Validation gate PASSED for {final_slug} ({title_slug}.pdf / .md / .tex + repo & web files)")
 
-    title = str(validated_meta.get("title") or meta.get("title") or final_slug)
+    resolved_meta = dict(meta)
+    resolved_meta.update(validated_meta)
+    title = str(resolved_meta.get("title") or final_slug)
+    repo_description = derive_repo_description(resolved_meta)
+    repo_topics = derive_repo_topics(resolved_meta)
 
     # 5-8. Publish or dry-run skip
     if args.dry_run:
         _step(5, "GitHub Repo & Push (skipped in --dry-run)")
+        _info(f"Would set description: {repo_description}")
+        _info(f"Would set homepage: {github_pages_url(final_slug)}")
+        _info(f"Would apply topics ({len(repo_topics)}): {', '.join(repo_topics)}")
         _step(6, "Enable GitHub Pages (skipped in --dry-run)")
         _step(7, "GitHub Release (skipped in --dry-run)")
         _step(8, "Zenodo Upload & Publish (skipped in --dry-run)")
@@ -579,6 +609,8 @@ def main(argv: list[str] | None = None) -> int:
                 title=title,
                 version=args.version,
                 doi=reserved_doi,
+                description=repo_description,
+                topics=repo_topics,
             )
             final_doi, zenodo_record_url = publish_to_zenodo(
                 client=zenodo_client,
@@ -601,6 +633,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  Version:         {args.version}")
     print(f"  Staging Dir:     {final_staging_dir}")
     print(f"  GitHub Repo:     {repo_url}")
+    print(f"  GitHub Desc:     {repo_description}")
+    print(f"  GitHub Topics:   {', '.join(repo_topics)}")
     print(f"  GitHub Pages:    {pages_url}")
     print(f"  GitHub Release:  {release_url}")
     print(f"  Zenodo DOI:      {doi_url(final_doi)}")
