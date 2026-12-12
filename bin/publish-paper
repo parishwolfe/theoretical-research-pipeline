@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve repository root cleanly even if invoked through a symlink
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$SOURCE" ]]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+BIN_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+REPO_ROOT="$(cd -P "$BIN_DIR/.." && pwd)"
+
+# Prefer Homebrew Python 3 if present, falling back to PATH python3
+if [[ -x "/opt/homebrew/bin/python3" ]]; then
+  PYTHON_BIN="/opt/homebrew/bin/python3"
+elif [[ -x "/usr/local/bin/python3" ]]; then
+  PYTHON_BIN="/usr/local/bin/python3"
+else
+  PYTHON_BIN="$(command -v python3)"
+fi
+
+exec "$PYTHON_BIN" "$REPO_ROOT/scripts/publish_paper.py" "$@"

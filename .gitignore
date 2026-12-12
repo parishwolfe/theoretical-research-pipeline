@@ -1,1 +1,17 @@
+# Secrets (never commit)
 .env
+.env.*
+!.env.example
+
+# Build & staging artifacts
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+
+# macOS
+.DS_Store
