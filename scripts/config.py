@@ -34,6 +34,12 @@ LICENSE_NAME = "Creative Commons Attribution 4.0 International"
 
 GITHUB_PAGES_BASE = f"https://{AUTHOR_GITHUB_USER}.github.io"
 
+# GitHub repository metadata limits & defaults
+GITHUB_DESCRIPTION_MAX_LEN = 350
+GITHUB_TOPIC_MAX_LEN = 50
+GITHUB_MAX_TOPICS = 20
+DEFAULT_PAPER_GITHUB_TOPICS = ("research-paper", "preprint", "open-science")
+
 # Zenodo endpoints
 ZENODO_PROD_URL = "https://zenodo.org"
 ZENODO_SANDBOX_URL = "https://sandbox.zenodo.org"
@@ -149,6 +155,88 @@ def derive_title_slug(title: str) -> str:
     if len(stem) > 96:
         stem = stem[:96].rsplit("_", 1)[0] or stem[:96]
     return stem
+
+
+def normalize_github_topic(raw: str) -> str | None:
+    """Normalize arbitrary text into a valid GitHub repository topic (a-z, 0-9, hyphens, <=50 chars)."""
+    ascii_text = _ascii_normalize(str(raw)).lower()
+    ascii_text = ascii_text.replace("'", "").replace("\u2019", "")
+    topic = re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-")
+    if not topic:
+        return None
+    if len(topic) > GITHUB_TOPIC_MAX_LEN:
+        topic = (
+            topic[:GITHUB_TOPIC_MAX_LEN].rsplit("-", 1)[0].strip("-")
+            or topic[:GITHUB_TOPIC_MAX_LEN].strip("-")
+        )
+    if not topic or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?", topic):
+        return None
+    return topic
+
+
+def _coerce_str_list(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [part.strip() for part in value.split(",") if part.strip()]
+    if isinstance(value, (list, tuple)):
+        return [str(item).strip() for item in value if item is not None and str(item).strip()]
+    return []
+
+
+def derive_repo_topics(meta: dict[str, Any], *, max_topics: int = GITHUB_MAX_TOPICS) -> list[str]:
+    """Derive deduplicated, GitHub-valid repository topics from paper metadata."""
+    candidates: list[str] = []
+    candidates.extend(_coerce_str_list(meta.get("github_topics")))
+    candidates.extend(_coerce_str_list(meta.get("topics")))
+    candidates.extend(_coerce_str_list(meta.get("keywords")))
+    candidates.extend(DEFAULT_PAPER_GITHUB_TOPICS)
+
+    topics: list[str] = []
+    seen: set[str] = set()
+    for raw in candidates:
+        normalized = normalize_github_topic(raw)
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        topics.append(normalized)
+        if len(topics) >= max_topics:
+            break
+    return topics
+
+
+def derive_repo_description(meta: dict[str, Any], *, max_len: int = GITHUB_DESCRIPTION_MAX_LEN) -> str:
+    """Derive a clean, single-line GitHub repository description (<=350 chars) from paper metadata."""
+    title = str(meta.get("title") or "").strip()
+    subtitle = str(meta.get("subtitle") or "").strip()
+    full_title = f"{title}: {subtitle}" if (title and subtitle) else title
+    abstract = str(meta.get("abstract") or "").strip()
+    first_sentence = abstract.split(".", 1)[0].strip() if abstract else ""
+    if first_sentence and first_sentence[-1] not in ".!?":
+        first_sentence = f"{first_sentence}."
+
+    raw = (
+        str(meta.get("repo_description") or "").strip()
+        or str(meta.get("github_description") or "").strip()
+        or str(meta.get("one_sentence_thesis") or "").strip()
+        or full_title
+        or first_sentence
+    )
+    if not raw:
+        return ""
+
+    # Strip lightweight inline markdown formatting while preserving math/identifiers
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", raw)
+    cleaned = re.sub(r"\*\*(.+?)\*\*", r"\1", cleaned)
+    cleaned = re.sub(r"__(.+?)__", r"\1", cleaned)
+    cleaned = re.sub(r"(?<!\*)\*([^*]+?)\*(?!\*)", r"\1", cleaned)
+    cleaned = re.sub(r"(?<!\w)_([^_]+?)_(?!\w)", r"\1", cleaned)
+    cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+
+    if len(cleaned) <= max_len:
+        return cleaned
+    cutoff = max(1, max_len - 3)
+    truncated = cleaned[:cutoff].rsplit(" ", 1)[0].rstrip(" ,;:-") or cleaned[:cutoff].rstrip()
+    return f"{truncated}..."
 
 
 def github_repo_url(slug: str) -> str:

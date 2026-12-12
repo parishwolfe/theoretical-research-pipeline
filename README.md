@@ -90,7 +90,7 @@ theoretical-research-pipeline/
    - Compiles `<Title_Slug>.pdf` via `tectonic` (max 1 self-repair attempt; falls back cleanly to metadata-updated source PDF with warning if compilation still fails)
    - Generates `LICENSE`, `CITATION.cff`, `README.md`, `.zenodo.json`, `index.html`, `sitemap.xml`, and `.nojekyll`
 4. **Validation Gate:** Verifies all required formats and repository files, exact reserved DOI consistency, Highwire Press Google Scholar `<meta name="citation_*">` tags, OpenGraph/Twitter tags, valid Schema.org `ScholarlyArticle` JSON-LD, interactive BibTeX cite box, valid XML sitemap, and zero leaked secrets or TeX build artifacts.
-5. **GitHub Repository & Push:** Initializes `main`, commits staged files, and creates `parishwolfe/<slug>` publicly via `gh repo create`.
+5. **GitHub Repository & Push:** Initializes `main`, commits staged files, creates `parishwolfe/<slug>` publicly via `gh repo create` with a paper-derived description and GitHub Pages homepage URL, and applies paper-derived GitHub topics via `gh repo edit`.
 6. **GitHub Pages:** Enables Pages on `main` at `/` via `gh api`.
 7. **GitHub Release:** Cuts release `<version>` with `<Title_Slug>.pdf` attached.
 8. **Zenodo Upload & Publish:** Updates deposition metadata from `.zenodo.json`, uploads `<Title_Slug>.pdf` to the bucket URL, and publishes the reserved DOI.

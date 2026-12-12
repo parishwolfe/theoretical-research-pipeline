@@ -18,6 +18,8 @@ from config import (
     LICENSE_SPDX,
     LICENSE_URL,
     LICENSE_ZENODO,
+    derive_repo_description,
+    derive_repo_topics,
     doi_url,
     github_pages_url,
     github_repo_url,
@@ -105,6 +107,14 @@ def validate_staging(
         errors.append(f"paper.yaml slug '{slug}' does not match expected slug '{expected_slug}'.")
     if date_pub and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_pub):
         errors.append(f"paper.yaml date_published '{date_pub}' is not YYYY-MM-DD.")
+
+    if "topics" in meta and meta["topics"] is not None:
+        if not isinstance(meta["topics"], (list, str)):
+            errors.append("paper.yaml 'topics' must be a YAML list of strings or comma-separated string.")
+    if not derive_repo_description(meta):
+        errors.append("Could not derive a non-empty GitHub repository description from paper.yaml.")
+    if not derive_repo_topics(meta):
+        errors.append("Could not derive valid GitHub repository topics from paper.yaml.")
 
     target_doi = expected_doi or doi
     target_slug = expected_slug or slug
@@ -345,6 +355,8 @@ def main(argv: list[str] | None = None) -> int:
         "slug": meta.get("slug"),
         "title_slug": meta.get("title_slug"),
         "doi": meta.get("doi"),
+        "github_description": derive_repo_description(meta) if meta else "",
+        "github_topics": derive_repo_topics(meta) if meta else [],
     }
     print(json.dumps(report, indent=2, ensure_ascii=False))
     return 0 if passed else 1
