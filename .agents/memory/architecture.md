@@ -1,6 +1,6 @@
 # Architecture & Execution Flow
 
-## 9-Step Pipeline (`scripts/publish_paper.py`)
+## 10-Step Pipeline (`scripts/publish_paper.py`)
 
 | Step | Owner | Key Operations & Contracts |
 | --- | --- | --- |
@@ -11,8 +11,9 @@
 | 5. GitHub Repo & Push | `publish_to_github()` | Runs `git init -b main`, `git add -A`, `git commit`, and `gh repo create parishwolfe/<slug> --public --source=. --remote=origin --push`. |
 | 6. GitHub Pages | `publish_to_github()` | `gh api -X POST /repos/parishwolfe/<slug>/pages -f source[branch]=main -f source[path]=/`. Treats "already exists / already enabled / 409" as success. |
 | 7. GitHub Release | `publish_to_github()` | `gh release create <version> <Title_Slug>.pdf --title <version> --notes "Initial publication. Zenodo DOI: https://doi.org/<doi>"`. |
-| 8. Zenodo Publish | `publish_to_zenodo()` | Reads `.zenodo.json`, calls `update_metadata()` (strips `"doi"`, sets `prereserve_doi: true`), `PUT`s `<Title_Slug>.pdf` to `bucket_url`, and calls `POST .../actions/publish`. Warns if minted DOI diverges from pre-reserved DOI. |
-| 9. Summary | `main()` | Prints status (`DRY RUN`, `SANDBOX`, or `PUBLISHED`), title, slug, artifact stem, staging path, GitHub Repo, GitHub Pages, GitHub Release, and Zenodo DOI/record URLs. |
+| 8. Zenodo Publish | `publish_to_zenodo()` | Reads `.zenodo.json`, calls `update_metadata()` (strips `"doi"`, sets `prereserve_doi: true`), `PUT`s `<Title_Slug>.pdf` to `bucket_url`, and calls `POST .../actions/publish`. Returns `PublishedZenodoRecord(version_doi, concept_doi, record_url)` (deriving `concept_doi` from `conceptdoi` or production `conceptrecid`). Warns if minted DOI diverges from pre-reserved DOI. |
+| 9. Research Hub Update | `register_on_research_hub()` | Production-only (skipped in `--dry-run`, `--sandbox`, or `--skip-hub`; zero GitHub Actions). Syncs local `parishwolfe.github.io` checkout (`git pull --ff-only origin main`, cloning if absent, aborting cleanly if working tree is dirty), runs `scripts/upsert.py` (via stdin) and `scripts/build.py` to update `data/papers.json`, `index.html`, `sitemap.xml`, and `papers.bib`, then commits and pushes to `main`. Fails non-fatally with warning + manual recovery command so Step 10 still prints all published URLs. |
+| 10. Summary | `main()` | Prints status (`DRY RUN`, `SANDBOX`, or `PUBLISHED`), title, slug, artifact stem, staging path, GitHub Repo, GitHub Pages, GitHub Release, Zenodo DOI / Concept DOI / record URLs, and Research Hub update status. |
 
 ## Headless OpenCode Agent (`paper-publisher`)
 

@@ -1,6 +1,6 @@
 # theoretical-research-pipeline
 
-Zero-manual-step academic publishing pipeline that converts a source PDF into a complete, published research repository on GitHub (`https://github.com/parishwolfe/<slug>`), enables GitHub Pages with Google Scholar & Schema.org metadata, cuts a versioned GitHub Release, and mints/publishes a Zenodo DOI via the Zenodo REST API.
+Zero-manual-step academic publishing pipeline that converts a source PDF into a complete, published research repository on GitHub (`https://github.com/parishwolfe/<slug>`), enables GitHub Pages with Google Scholar & Schema.org metadata, cuts a versioned GitHub Release, mints/publishes a Zenodo DOI via the Zenodo REST API, and updates the local research hub corpus & bibliography (`parishwolfe/parishwolfe.github.io`).
 
 ## Quick Start
 
@@ -44,6 +44,8 @@ publish-paper <path/to/source.pdf> [options]
 | `--dry-run` | `false` | Run the full OpenCode document-engineering phase and validation gate locally without calling GitHub or Zenodo. Uses placeholder DOI `10.5281/zenodo.0000000`. |
 | `--sandbox` | `false` | Target Zenodo Sandbox (`https://sandbox.zenodo.org`) using `ZENODO_SANDBOX_TOKEN`. |
 | `--model <provider/model>` | OpenCode default | Override the model passed to `opencode run --model`. |
+| `--skip-hub` | `false` | Skip updating the `parishwolfe/parishwolfe.github.io` research hub corpus & bibliography (automatically skipped in `--dry-run` and `--sandbox`). |
+| `--hub-dir <path>` | `../parishwolfe.github.io` | Override the local checkout path of `parishwolfe/parishwolfe.github.io`. |
 
 ### Examples
 
@@ -75,7 +77,7 @@ theoretical-research-pipeline/
     ├── render_repo_files.py              # Deterministic generator for repo & GitHub Pages files
     ├── validate_bundle.py                # Pre-publish validation gate (formats, DOI, CFF, JSON-LD, Highwire tags, hygiene)
     ├── zenodo_client.py                  # Zenodo REST API client (prereserve DOI, metadata PUT, bucket upload, publish)
-    └── publish_paper.py                  # Main 9-step zero-manual-step orchestrator
+    └── publish_paper.py                  # Main 10-step zero-manual-step orchestrator
 ```
 
 ### Execution Flow
@@ -93,8 +95,9 @@ theoretical-research-pipeline/
 5. **GitHub Repository & Push:** Initializes `main`, commits staged files, and creates `parishwolfe/<slug>` publicly via `gh repo create`.
 6. **GitHub Pages:** Enables Pages on `main` at `/` via `gh api`.
 7. **GitHub Release:** Cuts release `<version>` with `<Title_Slug>.pdf` attached.
-8. **Zenodo Upload & Publish:** Updates deposition metadata from `.zenodo.json`, uploads `<Title_Slug>.pdf` to the bucket URL, and publishes the reserved DOI.
-9. **Summary:** Prints live URLs for the GitHub Repo, GitHub Pages reading page, GitHub Release, and Zenodo DOI.
+8. **Zenodo Upload & Publish:** Updates deposition metadata from `.zenodo.json`, uploads `<Title_Slug>.pdf` to the bucket URL, and publishes the reserved DOI (capturing both version DOI and concept DOI).
+9. **Update Research Hub Corpus & Bibliography:** Pulls the local `parishwolfe/parishwolfe.github.io` checkout (cloning it if absent), merges the new paper into `data/papers.json` via `scripts/upsert.py`, rebuilds `index.html`, `sitemap.xml`, and `papers.bib` via `scripts/build.py`, and commits + pushes directly to `main` (skipped in `--dry-run`, `--sandbox`, or `--skip-hub`; no GitHub Actions required).
+10. **Summary:** Prints live URLs for the GitHub Repo, GitHub Pages reading page, GitHub Release, Zenodo DOI/Concept DOI, and Research Hub status.
 
 ## Author Identity Defaults
 

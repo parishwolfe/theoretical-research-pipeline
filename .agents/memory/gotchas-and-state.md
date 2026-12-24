@@ -1,11 +1,11 @@
 # Gotchas, Environment Notes & Repository State
 
-_Last verified: 2026-12-19_
+_Last verified: 2026-12-24_
 
 ## Current Repository State
 
 - **Remote:** `origin` → `https://github.com/parishwolfe/theoretical-research-pipeline.git` (`main`).
-- **Git history:** The full implementation is committed and pushed: `main` = `origin/main` = `6aff65b init` (on top of `f204d42 Create .gitignore`, `eae815c Initial commit`). An unmerged remote branch `origin/feat/auto-github-repo-metadata` (`dfe4851`, populates GitHub repo description/homepage/topics) also touches `scripts/publish_paper.py`, `config.py`, `validate_bundle.py`, the agent spec and skill.
+- **Git history:** `main` includes `b448dae` (PR #2 `fix/opencode-service-status-and-reviewed-bundle`) plus Step 9 local research hub registration (`parishwolfe/parishwolfe.github.io`, zero GitHub Actions). An unmerged remote branch `origin/feat/auto-github-repo-metadata` (`dfe4851`, populates GitHub repo description/homepage/topics) also touches `scripts/publish_paper.py`, `config.py`, `validate_bundle.py`, the agent spec and skill.
 - **Secrets:** A local `.env` exists at repo root (gitignored; never inspect or commit).
 - **Dry-run artifact:** `build/information-theoretic-bounds-on-recursive-self-modeling-systems-paper/` contains a complete dry-run bundle (`doi: 10.5281/zenodo.0000000`) that passes `scripts/validate_bundle.py` with 0 errors.
 - **Verification baseline:** `python3 -m py_compile scripts/*.py` exits `0` with both `/usr/bin/python3` (3.9.6) and `/opt/homebrew/bin/python3` (3.15.2); `validate_bundle.py` on the sample bundle exits `0`.

@@ -9,6 +9,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import datetime as dt
 import json
 import os
@@ -26,6 +27,10 @@ from config import (
     AUTHOR_ORCID_URL,
     BUILD_DIR,
     DRY_RUN_DOI,
+    HUB_LOCAL_DIR,
+    HUB_REPO,
+    HUB_REPO_URL,
+    HUB_URL,
     LICENSE_SPDX,
     LICENSE_URL,
     REPO_ROOT,
@@ -36,15 +41,26 @@ from config import (
     get_env_config,
     github_pages_url,
     github_repo_url,
+    hub_page_url,
+    hub_pdf_url,
     load_yaml,
 )
 from render_repo_files import render_all
 from validate_bundle import validate_staging
 from zenodo_client import ReservedDeposition, ZenodoAPIError, ZenodoClient
 
+TOTAL_STEPS = 10
+
+
+@dataclass(frozen=True)
+class PublishedZenodoRecord:
+    version_doi: str
+    concept_doi: str | None
+    record_url: str
+
 
 def _step(num: int, title: str) -> None:
-    print(f"\n[{num}/9] {title}", flush=True)
+    print(f"\n[{num}/{TOTAL_STEPS}] {title}", flush=True)
 
 
 def _info(msg: str) -> None:
@@ -73,11 +89,13 @@ def _run_cmd(
     capture: bool = True,
     check: bool = True,
     env: dict[str, str] | None = None,
+    input_text: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     proc = subprocess.run(
         cmd,
         cwd=str(cwd) if cwd else None,
         env=env or _subproc_env(),
+        input=input_text,
         capture_output=capture,
         text=True,
         check=False,
@@ -435,7 +453,7 @@ def publish_to_zenodo(
     deposition: ReservedDeposition,
     staging_dir: Path,
     title_slug: str,
-) -> tuple[str, str]:
+) -> PublishedZenodoRecord:
     """Upload metadata & canonical PDF to Zenodo and publish the pre-reserved DOI."""
     _step(8, f"Uploading metadata & PDF to Zenodo and publishing (deposition {deposition.deposition_id})")
     zenodo_json_path = staging_dir / ".zenodo.json"
@@ -449,18 +467,124 @@ def publish_to_zenodo(
     _info(f"Uploaded canonical PDF: {pdf_path.name} ({pdf_path.stat().st_size:,} bytes)")
 
     published = client.publish(deposition.deposition_id)
-    published_doi = str(published.get("doi") or deposition.doi)
+    published_doi = str(published.get("doi") or deposition.doi).strip()
+    concept_doi = str(published.get("conceptdoi") or "").strip() or None
+    if not concept_doi and not client.sandbox:
+        concept_recid = str(published.get("conceptrecid") or "").strip()
+        if concept_recid.isdigit():
+            concept_doi = f"10.5281/zenodo.{concept_recid}"
     record_url = str((published.get("links") or {}).get("record_html") or doi_url(published_doi))
     if published_doi != deposition.doi:
         _warn(f"Published DOI ({published_doi}) differs from pre-reserved DOI ({deposition.doi}).")
     _info(f"Published Zenodo record: {record_url} (DOI: {published_doi})")
-    return published_doi, record_url
+    if concept_doi and concept_doi != published_doi:
+        _info(f"Concept DOI: {concept_doi}")
+    return PublishedZenodoRecord(
+        version_doi=published_doi,
+        concept_doi=concept_doi,
+        record_url=record_url,
+    )
+
+
+def build_hub_payload(
+    *,
+    slug: str,
+    title_slug: str,
+    meta: dict[str, Any],
+    version_doi: str,
+    concept_doi: str | None,
+) -> dict[str, Any]:
+    """Build a canonical data/papers.json entry for the research hub."""
+    base_title = str(meta.get("title") or slug).strip()
+    subtitle = str(meta.get("subtitle") or "").strip()
+    full_title = f"{base_title}: {subtitle}" if subtitle else base_title
+    date_pub = str(meta.get("date_published") or "").strip() or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    abstract = str(meta.get("abstract") or "").strip()
+    primary_doi = concept_doi or version_doi
+    return {
+        "slug": slug,
+        "title": full_title,
+        "date": date_pub,
+        "status": "published",
+        "provenance": "pipeline",
+        "concept_doi": concept_doi,
+        "version_doi": version_doi,
+        "doi_url": doi_url(primary_doi),
+        "page_url": hub_page_url(slug),
+        "pdf_url": hub_pdf_url(slug, title_slug),
+        "repo_url": github_repo_url(slug),
+        "abstract": abstract,
+    }
+
+
+def register_on_research_hub(
+    *,
+    tools: dict[str, str],
+    hub_dir: Path,
+    payload: dict[str, Any],
+) -> str:
+    """Update local research hub (data/papers.json, index.html, sitemap.xml, papers.bib) and push to main."""
+    git_bin = tools["git"]
+    slug = str(payload["slug"])
+
+    _step(9, f"Updating research hub corpus & bibliography ({HUB_REPO})")
+
+    if not hub_dir.exists():
+        _info(f"Local hub clone not found at {hub_dir}; cloning {HUB_REPO_URL}...")
+        hub_dir.parent.mkdir(parents=True, exist_ok=True)
+        _run_cmd([git_bin, "clone", HUB_REPO_URL, str(hub_dir)])
+    elif not (hub_dir / ".git").exists():
+        raise RuntimeError(f"Hub path exists but is not a git repository: {hub_dir}")
+
+    status_proc = _run_cmd([git_bin, "status", "--porcelain"], cwd=hub_dir)
+    if status_proc.stdout.strip():
+        raise RuntimeError(
+            f"Local research hub has uncommitted changes at {hub_dir}; "
+            "refusing to auto-commit over dirty working tree."
+        )
+
+    _run_cmd([git_bin, "pull", "--ff-only", "origin", "main"], cwd=hub_dir)
+    _info(f"Synced local hub at {hub_dir} with origin/main")
+
+    upsert_script = hub_dir / "scripts" / "upsert.py"
+    build_script = hub_dir / "scripts" / "build.py"
+    if not upsert_script.is_file() or not build_script.is_file():
+        raise RuntimeError(f"Missing scripts/upsert.py or scripts/build.py in {hub_dir}")
+
+    payload_json = json.dumps(payload, ensure_ascii=False)
+    upsert_proc = _run_cmd(
+        [sys.executable, str(upsert_script)],
+        cwd=hub_dir,
+        input_text=payload_json,
+    )
+    action_label = "upserted"
+    try:
+        action_label = str(json.loads(upsert_proc.stdout).get("action") or "upserted")
+    except json.JSONDecodeError:
+        pass
+    _info(f"Merged {slug} into data/papers.json ({action_label})")
+
+    _run_cmd([sys.executable, str(build_script)], cwd=hub_dir)
+    _info("Rebuilt index.html, sitemap.xml, and papers.bib")
+
+    tracked_files = ["data/papers.json", "index.html", "sitemap.xml", "papers.bib"]
+    _run_cmd([git_bin, "add", *tracked_files], cwd=hub_dir)
+
+    diff_check = _run_cmd([git_bin, "diff", "--cached", "--quiet"], cwd=hub_dir, check=False)
+    if diff_check.returncode == 0:
+        _info("Research hub already up to date (no changes to commit)")
+        return f"up to date ({HUB_URL})"
+
+    _run_cmd([git_bin, "commit", "-m", f"Register paper: {slug}"], cwd=hub_dir)
+    _run_cmd([git_bin, "push", "origin", "main"], cwd=hub_dir)
+    _info(f"Pushed updated corpus, bibliography, and index to {HUB_REPO} (main)")
+    return f"updated & pushed ({HUB_URL})"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="publish-paper",
-        description="Zero-manual-step publishing pipeline: PDF -> Markdown/LaTeX/PDF -> GitHub Pages -> Zenodo DOI.",
+        description="Zero-manual-step publishing pipeline: PDF -> Markdown/LaTeX/PDF -> GitHub Pages -> Zenodo DOI -> Research Hub.",
     )
     parser.add_argument("pdf", type=Path, help="Path to source academic PDF")
     parser.add_argument(
@@ -487,6 +611,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--model",
         default=None,
         help="Optional OpenCode model override (format: provider/model)",
+    )
+    parser.add_argument(
+        "--skip-hub",
+        action="store_true",
+        help=f"Skip updating the {HUB_REPO} research hub corpus & bibliography",
+    )
+    parser.add_argument(
+        "--hub-dir",
+        type=Path,
+        default=HUB_LOCAL_DIR,
+        help=f"Local path to {HUB_REPO} checkout (default: {HUB_LOCAL_DIR})",
     )
     return parser.parse_args(argv)
 
@@ -575,18 +710,24 @@ def main(argv: list[str] | None = None) -> int:
     _info(f"Validation gate PASSED for {final_slug} ({title_slug}.pdf / .md / .tex + repo & web files)")
 
     title = str(validated_meta.get("title") or meta.get("title") or final_slug)
+    merged_meta = dict(meta)
+    merged_meta.update(validated_meta)
+    hub_dir = args.hub_dir.expanduser().resolve()
 
-    # 5-8. Publish or dry-run skip
+    # 5-9. Publish & register on research hub (or skip in --dry-run / --sandbox)
+    concept_doi: str | None = None
     if args.dry_run:
         _step(5, "GitHub Repo & Push (skipped in --dry-run)")
         _step(6, "Enable GitHub Pages (skipped in --dry-run)")
         _step(7, "GitHub Release (skipped in --dry-run)")
         _step(8, "Zenodo Upload & Publish (skipped in --dry-run)")
+        _step(9, "Update research hub corpus & bibliography (skipped in --dry-run)")
         repo_url = github_repo_url(final_slug)
         pages_url = github_pages_url(final_slug)
         release_url = f"{repo_url}/releases/tag/{args.version}"
         final_doi = reserved_doi
         zenodo_record_url = doi_url(final_doi)
+        hub_status = "skipped (--dry-run)"
     else:
         assert zenodo_client is not None and deposition is not None
         try:
@@ -599,18 +740,50 @@ def main(argv: list[str] | None = None) -> int:
                 version=args.version,
                 doi=reserved_doi,
             )
-            final_doi, zenodo_record_url = publish_to_zenodo(
+            published_zenodo = publish_to_zenodo(
                 client=zenodo_client,
                 deposition=deposition,
                 staging_dir=final_staging_dir,
                 title_slug=title_slug,
             )
+            final_doi = published_zenodo.version_doi
+            concept_doi = published_zenodo.concept_doi
+            zenodo_record_url = published_zenodo.record_url
         except Exception as exc:
             _warn(f"Publishing interrupted. Zenodo draft URL: {deposition.draft_url}")
             _fail(str(exc))
 
-    # 9. Summary
-    _step(9, "Publication Summary")
+        if args.sandbox:
+            _step(9, "Update research hub corpus & bibliography (skipped in --sandbox)")
+            hub_status = "skipped (--sandbox)"
+        elif args.skip_hub:
+            _step(9, "Update research hub corpus & bibliography (skipped via --skip-hub)")
+            hub_status = "skipped (--skip-hub)"
+        else:
+            hub_payload = build_hub_payload(
+                slug=final_slug,
+                title_slug=title_slug,
+                meta=merged_meta,
+                version_doi=final_doi,
+                concept_doi=concept_doi,
+            )
+            try:
+                hub_status = register_on_research_hub(
+                    tools=tools,
+                    hub_dir=hub_dir,
+                    payload=hub_payload,
+                )
+            except Exception as exc:
+                _warn(f"Research hub update failed (paper IS published on GitHub & Zenodo): {exc}")
+                _warn(
+                    f"Manual recovery: cd {hub_dir} && python3 scripts/bootstrap.py && python3 scripts/build.py "
+                    "&& git add data/papers.json index.html sitemap.xml papers.bib && git commit -m "
+                    f'"Register paper: {final_slug}" && git push origin main'
+                )
+                hub_status = f"FAILED ({exc})"
+
+    # 10. Summary
+    _step(10, "Publication Summary")
     mode_label = "DRY RUN (local only — nothing pushed)" if args.dry_run else ("SANDBOX" if args.sandbox else "PUBLISHED")
     print("=" * 72)
     print(f"  Status:          {mode_label}")
@@ -623,8 +796,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  GitHub Pages:    {pages_url}")
     print(f"  GitHub Release:  {release_url}")
     print(f"  Zenodo DOI:      {doi_url(final_doi)}")
+    if concept_doi and concept_doi != final_doi:
+        print(f"  Concept DOI:     {doi_url(concept_doi)}")
     if not args.dry_run and zenodo_record_url != doi_url(final_doi):
         print(f"  Zenodo Record:   {zenodo_record_url}")
+    print(f"  Research Hub:    {hub_status}")
     print("=" * 72)
     return 0
 
