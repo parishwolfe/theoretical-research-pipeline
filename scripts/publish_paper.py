@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from config import (
     AUTHOR_GITHUB_USER,
@@ -87,6 +88,20 @@ def _run_cmd(
     return proc
 
 
+def _opencode_service_url(stdout: str | None) -> str | None:
+    """Return the background server URL printed by `opencode service status|start`, else None.
+
+    opencode v2 prints the server URL (e.g. `http://127.0.0.1:49374`) when the service is
+    running and the literal `stopped` when it is not, exiting 0 in both cases, so only an
+    http(s) URL on stdout means the service is up.
+    """
+    for line in reversed((stdout or "").strip().splitlines()):
+        parsed = urlparse(line.strip())
+        if parsed.scheme in ("http", "https") and parsed.netloc:
+            return line.strip()
+    return None
+
+
 def preflight_checks(
     pdf_path: Path,
     *,
@@ -151,13 +166,17 @@ def preflight_checks(
     # Verify opencode background service or fallback to --standalone
     use_standalone = False
     svc_status = _run_cmd([tools["opencode"], "service", "status"], check=False)
-    if svc_status.returncode == 0 and svc_status.stdout.strip():
-        _info(f"OpenCode background service running at {svc_status.stdout.strip()}")
+    svc_url = _opencode_service_url(svc_status.stdout) if svc_status.returncode == 0 else None
+    if svc_url:
+        _info(f"OpenCode background service running at {svc_url}")
     else:
-        _info("OpenCode background service not running; attempting to start...")
+        status_text = (svc_status.stdout or svc_status.stderr or "").strip().splitlines()
+        reported = status_text[-1][:80] if status_text else f"exit {svc_status.returncode}"
+        _info(f"OpenCode background service not running (status: {reported}); attempting to start...")
         svc_start = _run_cmd([tools["opencode"], "service", "start"], check=False)
-        if svc_start.returncode == 0:
-            _info("OpenCode background service started.")
+        start_url = _opencode_service_url(svc_start.stdout) if svc_start.returncode == 0 else None
+        if start_url:
+            _info(f"OpenCode background service started at {start_url}")
         else:
             _warn("Could not start OpenCode background service; will invoke opencode run with --standalone.")
             use_standalone = True
