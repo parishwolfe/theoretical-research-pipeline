@@ -52,7 +52,8 @@ Always use `/opt/homebrew/bin/python3` (or `python3`) with the pipeline helper s
    - `subtitle`: subtitle if present, else `""`
    - `abstract`: full faithful abstract (if none is explicitly labeled, write a faithful concise academic abstract grounded strictly in the PDF text)
    - `keywords`: YAML list of 4–8 accurate topic keywords
-   - `one_sentence_thesis`: a single crisp sentence capturing the paper's core thesis
+   - `topics`: YAML list of 6–12 lowercase ASCII kebab-case GitHub repository topics derived from the paper's discipline, methods, and core concepts (e.g. `information-theory`, `theoretical-computer-science`, `mathematical-logic`) to maximize GitHub discoverability
+   - `one_sentence_thesis`: a single crisp plain-text sentence (<=350 characters, no raw Markdown) capturing the paper's core thesis; also used as the GitHub repository About description
    - `slug`: exact custom `--repo` override if provided; otherwise auto-derived lowercase ASCII kebab-case `<kebab-case-title>-paper` (never double `-paper-paper`)
    - `title_slug`: clean filesystem-safe `Title_Snake_Case` filename stem derived from `title` (used for `<Title_Slug>.md`, `<Title_Slug>.tex`, `<Title_Slug>.pdf`)
    - `date_published`: UTC `YYYY-MM-DD` (use today's UTC date unless specified)
