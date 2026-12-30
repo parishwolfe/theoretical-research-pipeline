@@ -8,11 +8,11 @@
 | 2. Pre-reserve DOI | `ZenodoClient.prereserve_doi()` | `POST /api/deposit/depositions` with `{"metadata": {"prereserve_doi": true}}` → returns `ReservedDeposition(deposition_id, bucket_url, doi, draft_url)`. In `--dry-run`, uses `10.5281/zenodo.0000000`. |
 | 3. Document Engineering | `run_opencode_stage()` + `finalize_staging_location()` | Creates fresh `build/<initial_slug>/` (wiping prior dir), invokes `opencode run --agent paper-publisher --auto --archived --title "publish-paper: <stem>" [--standalone] [--model <m>] <prompt>` with `cwd=REPO_ROOT`. After exit, reconciles `paper.yaml`'s `slug`, patches & re-renders via `render_all()` if normalization changed the slug, and moves staging to `build/<final_slug>/`. |
 | 4. Validation Gate | `validate_bundle.validate_staging()` | Enforces full file, schema, metadata, DOI/ORCID, JSON-LD, XML, TeX hygiene, and secret-leak checks (`forbidden_secrets=[zenodo_token]`). Aborts before any GitHub/Zenodo mutation on error while preserving staging dir for inspection. |
-| 5. GitHub Repo & Push | `publish_to_github()` | Runs `git init -b main`, `git add -A`, `git commit`, and `gh repo create parishwolfe/<slug> --public --source=. --remote=origin --push`. |
+| 5. GitHub Repo & Push | `publish_to_github()` | Runs `git init -b main`, `git add -A`, `git commit`, creates `parishwolfe/<slug>` via `gh repo create --public --source=. --remote=origin --push --homepage <pages_url> --description <desc>` (derived from `paper.yaml`), and applies paper-derived GitHub topics via `gh repo edit --add-topic ...`. |
 | 6. GitHub Pages | `publish_to_github()` | `gh api -X POST /repos/parishwolfe/<slug>/pages -f source[branch]=main -f source[path]=/`. Treats "already exists / already enabled / 409" as success. |
 | 7. GitHub Release | `publish_to_github()` | `gh release create <version> <Title_Slug>.pdf --title <version> --notes "Initial publication. Zenodo DOI: https://doi.org/<doi>"`. |
 | 8. Zenodo Publish | `publish_to_zenodo()` | Reads `.zenodo.json`, calls `update_metadata()` (strips `"doi"`, sets `prereserve_doi: true`), `PUT`s `<Title_Slug>.pdf` to `bucket_url`, and calls `POST .../actions/publish`. Warns if minted DOI diverges from pre-reserved DOI. |
-| 9. Summary | `main()` | Prints status (`DRY RUN`, `SANDBOX`, or `PUBLISHED`), title, slug, artifact stem, staging path, GitHub Repo, GitHub Pages, GitHub Release, and Zenodo DOI/record URLs. |
+| 9. Summary | `main()` | Prints status (`DRY RUN`, `SANDBOX`, or `PUBLISHED`), title, slug, artifact stem, staging path, GitHub Repo, GitHub Desc, GitHub Topics, GitHub Pages, GitHub Release, and Zenodo DOI/record URLs. |
 
 ## Headless OpenCode Agent (`paper-publisher`)
 
@@ -28,7 +28,7 @@ Defined in `.opencode/agents/paper-publisher.md` (with mirrored skill in `.openc
 ## Staged Bundle Contract (`build/<slug>/`)
 
 Required files validated by `scripts/validate_bundle.py`:
-- `paper.yaml` — `title`, `subtitle`, `abstract`, `keywords`, `one_sentence_thesis`, `slug`, `title_slug`, `date_published` (`YYYY-MM-DD`), `version`, `doi`, `author`, `license` (optional `pdf_fallback: true`).
+- `paper.yaml` — `title`, `subtitle`, `abstract`, `keywords`, `topics` (optional; merged with `keywords` + academic defaults for GitHub repo topics), `one_sentence_thesis`, `slug`, `title_slug`, `date_published` (`YYYY-MM-DD`), `version`, `doi`, `author`, `license` (optional `repo_description`, `pdf_fallback: true`).
 - `<Title_Slug>.pdf` — Valid `%PDF-` binary (>= 100 bytes).
 - `<Title_Slug>.md` — Non-empty (>= 20 chars) faithful Markdown source.
 - `<Title_Slug>.tex` — Must include `\hypersetup`, `Parish Wolfe`, reserved DOI, and CC BY 4.0 notice.

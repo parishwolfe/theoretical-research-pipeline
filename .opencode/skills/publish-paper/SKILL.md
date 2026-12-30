@@ -25,7 +25,7 @@ Located in `<REPO_ROOT>/scripts/`:
 - `validate_bundle.py --staging <dir> [--doi <doi>] [--slug <slug>]` — runs the full pre-publish validation gate
 
 ## Required Output Bundle (`<STAGING_DIR>`)
-1. `paper.yaml` — extracted metadata (`title`, `subtitle`, `abstract`, `keywords`, `one_sentence_thesis`, `slug`, `title_slug`, `date_published`, `version`, `doi`, `author`, `license`)
+1. `paper.yaml` — extracted metadata (`title`, `subtitle`, `abstract`, `keywords`, `topics`, `one_sentence_thesis`, `slug`, `title_slug`, `date_published`, `version`, `doi`, `author`, `license`)
 2. `<Title_Slug>.md` — faithful word-for-word Markdown conversion
 3. `<Title_Slug>.tex` — clean Tectonic-compatible LaTeX with byline (`Parish Wolfe · <YEAR>`), CC BY 4.0 notice, pre-reserved DOI, and `\hypersetup` PDF metadata
 4. `<Title_Slug>.pdf` — compiled via `tectonic` (max 1 self-repair attempt; otherwise fallback copy of source PDF with updated PDF metadata and explicit warning)
