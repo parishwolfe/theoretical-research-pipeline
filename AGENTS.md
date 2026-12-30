@@ -4,16 +4,16 @@
 
 ## Project Overview
 
-`theoretical-research-pipeline` is a zero-manual-step macOS academic publishing pipeline. Given a source PDF, `publish-paper <source.pdf>` orchestrates a 9-step workflow that:
+`theoretical-research-pipeline` is a zero-manual-step macOS academic publishing pipeline. Given a source PDF, `publish-paper <source.pdf>` orchestrates a 10-step workflow that:
 1. Pre-reserves a Zenodo DOI via REST API before generating artifacts (avoiding post-release backfill commits).
 2. Invokes the headless OpenCode `paper-publisher` agent to extract metadata (`paper.yaml`), convert the PDF to word-for-word verified Markdown, redraw vector figures as SVG + companion PDF, generate and compile Tectonic LaTeX/PDF, and render repo + web files.
 3. Enforces a strict pre-publish validation gate (formats, DOI/ORCID consistency, CFF 1.2.0, `.zenodo.json`, Highwire Press Google Scholar tags, Dublin Core, OpenGraph/Twitter, Schema.org `ScholarlyArticle` JSON-LD, sitemap, and secret/hygiene checks).
-4. Creates and pushes a public GitHub repository (`parishwolfe/<slug>`), enables GitHub Pages (`main` at `/`), cuts a versioned GitHub Release with the canonical PDF attached, and uploads + publishes the Zenodo deposition.
+4. Creates and pushes a public GitHub repository (`parishwolfe/<slug>`), enables GitHub Pages (`main` at `/`), cuts a versioned GitHub Release with the canonical PDF attached, uploads + publishes the Zenodo deposition, and updates the local research hub corpus & bibliography (`parishwolfe/parishwolfe.github.io`) directly via `upsert.py` + `build.py` + `git push`.
 
 ## Repository Map
 
 - `bin/publish-paper` — Executable Bash wrapper (symlink-safe); prefers `/opt/homebrew/bin/python3` → `/usr/local/bin/python3` → `PATH python3` and execs `scripts/publish_paper.py`.
-- `scripts/publish_paper.py` — Main 9-step CLI orchestrator (`--repo`, `--version`, `--sandbox`, `--dry-run`, `--model`).
+- `scripts/publish_paper.py` — Main 10-step CLI orchestrator (`--repo`, `--version`, `--sandbox`, `--dry-run`, `--model`, `--skip-hub`, `--hub-dir`).
 - `scripts/config.py` — Hardcoded author/license defaults, URL & slug builders (`derive_repo_slug`, `derive_title_slug`), `EXTRA_BIN_DIRS` / `augmented_path`, `.env` loader, and multi-backend `load_yaml`.
 - `scripts/pdf_tools.py` — PDF/SVG utility CLI (`extract-text`, `render-pages`, `verify-fidelity`, `update-metadata`, `svg-to-pdf`) backed by macOS native Swift (`PDFKit`, `AppKit`, `WebKit`) with optional CLI/Python backends.
 - `scripts/render_repo_files.py` — Deterministic renderer generating `LICENSE`, `CITATION.cff`, `.zenodo.json`, `README.md`, `index.html` (with custom Markdown→HTML + KaTeX), `sitemap.xml`, and `.nojekyll`.
@@ -64,7 +64,7 @@ python3 scripts/validate_bundle.py --staging <staging_dir> --doi <doi> [--slug <
 
 Detailed, evolving project notes live in `.agents/memory/` (read on demand rather than duplicating into this file):
 - `.agents/memory/INDEX.md` — Memory map and update conventions.
-- `.agents/memory/architecture.md` — Detailed 9-step flow, module contracts, and fallback chains.
+- `.agents/memory/architecture.md` — Detailed 10-step flow, module contracts, and fallback chains.
 - `.agents/memory/decisions.md` — Architectural decision log (rationale behind key design choices).
 - `.agents/memory/gotchas-and-state.md` — Known quirks, edge cases, environment notes, and current repository status.
 

@@ -34,6 +34,13 @@ LICENSE_NAME = "Creative Commons Attribution 4.0 International"
 
 GITHUB_PAGES_BASE = f"https://{AUTHOR_GITHUB_USER}.github.io"
 
+# Research Hub (corpus / bibliography / canon)
+HUB_REPO = f"{AUTHOR_GITHUB_USER}/{AUTHOR_GITHUB_USER}.github.io"
+HUB_REPO_URL = f"https://github.com/{HUB_REPO}.git"
+HUB_LOCAL_DIR = REPO_ROOT.parent / f"{AUTHOR_GITHUB_USER}.github.io"
+HUB_CANONICAL_DOMAIN = "https://parishwolfe.com"
+HUB_URL = f"https://{AUTHOR_GITHUB_USER}.github.io/"
+
 # GitHub repository metadata limits & defaults
 GITHUB_DESCRIPTION_MAX_LEN = 350
 GITHUB_TOPIC_MAX_LEN = 50
@@ -249,6 +256,14 @@ def github_pages_url(slug: str) -> str:
 
 def pdf_pages_url(slug: str, title_slug: str) -> str:
     return f"{GITHUB_PAGES_BASE}/{slug}/{title_slug}.pdf"
+
+
+def hub_page_url(slug: str) -> str:
+    return f"{HUB_CANONICAL_DOMAIN}/{slug}/"
+
+
+def hub_pdf_url(slug: str, title_slug: str) -> str:
+    return f"{HUB_CANONICAL_DOMAIN}/{slug}/{title_slug}.pdf"
 
 
 def doi_url(doi: str) -> str:
